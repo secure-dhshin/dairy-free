@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>데어리 프리 큐레이션 | 유제품 없는 식품 가이드</title>
+  <meta name="description" content="공식 성분표와 알레르기 표기를 기준으로 검증한 한국어 데어리 프리(Dairy-Free) 제품 큐레이션 카탈로그.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <h1 class="brand-title">데어리 프리 큐레이션</h1>
+        <p class="brand-sub">공식 성분표·알레르기 표기 기반 유제품 프리 제품 아카이브</p>
+      </div>
+      <div class="meta-pill" id="sync-meta">불러오는 중...</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="disclaimer-banner" role="note" aria-label="알레르기 유의사항">
+      <strong>알레르기 확인 안내:</strong> 본 사이트는 공식 제품 페이지 기준 참고 정보입니다. 제조사 리뉴얼이나 동일 시설 교차접촉 가능성이 있을 수 있으므로 <strong>최종 구매·섭취 전 반드시 실물 포장 라벨과 제조사 최신 정보를 확인</strong>하세요.
+    </section>
+
+    <section class="controls" aria-label="검색 및 필터">
+      <div class="search-wrap">
+        <label for="search-input" class="sr-only">제품 검색</label>
+        <input id="search-input" type="search" placeholder="제품명, 브랜드, 태그, 원재료(한/영) 검색..." autocomplete="off">
+      </div>
+      <div class="filter-row" id="category-filters" role="tablist" aria-label="카테고리 필터"></div>
+      <div class="toggle-row">
+        <label class="toggle-chip">
+          <input type="checkbox" id="filter-retailer">
+          <span>구매 링크 있는 제품만</span>
+        </label>
+        <label class="toggle-chip">
+          <input type="checkbox" id="filter-verified-cc">
+          <span>교차접촉 안내 확인된 제품만</span>
+        </label>
+        <span class="result-count" id="result-count">0개 제품</span>
+      </div>
+    </section>
+
+    <section class="grid" id="product-grid" aria-live="polite"></section>
+    <p class="empty-state" id="empty-state" hidden>조건에 맞는 제품이 없습니다. 검색어나 필터를 초기화해 보세요.</p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>데이터 출처: Google Sheets <code>Products</code> 탭 자동 동기화 · 정적 호스팅: Cloudflare Pages</p>
+      <p id="footer-status"></p>
+    </div>
+  </footer>
+
+  <dialog id="product-dialog" class="modal" aria-labelledby="modal-title">
+    <div class="modal-inner">
+      <div class="modal-header">
+        <div>
+          <span class="badge" id="modal-category"></span>
+          <span class="badge badge-status" id="modal-status"></span>
+        </div>
+        <button type="button" class="close-btn" id="modal-close" aria-label="닫기">✕</button>
+      </div>
+      <h2 id="modal-title" class="modal-title"></h2>
+      <p id="modal-subtitle" class="modal-sub"></p>
+
+      <div class="modal-gallery" id="modal-gallery"></div>
+
+      <div class="modal-specs" id="modal-specs"></div>
+
+      <div class="modal-section">
+        <h3>에디터 요약</h3>
+        <ul id="modal-review"></ul>
+      </div>
+
+      <div class="modal-section safety-grid">
+        <div class="safety-box">
+          <h3>알레르기 표기</h3>
+          <ul id="modal-allergen"></ul>
+        </div>
+        <div class="safety-box">
+          <h3>원재료 점검</h3>
+          <ul id="modal-check"></ul>
+        </div>
+        <div class="safety-box safety-warn">
+          <h3>교차접촉 경고</h3>
+          <ul id="modal-cross"></ul>
+        </div>
+      </div>
+
+      <div class="modal-section">
+        <h3>원재료 (한국어)</h3>
+        <p id="modal-ing-kr" class="ing-text"></p>
+      </div>
+
+      <details class="modal-details">
+        <summary>원재료 원문 보기 (English)</summary>
+        <p id="modal-ing-en" class="ing-text"></p>
+      </details>
+
+      <div class="modal-actions" id="modal-actions"></div>
+      <p class="modal-footnote" id="modal-verified"></p>
+    </div>
+  </dialog>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
