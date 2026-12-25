@@ -1,0 +1,62 @@
+name: Sync Google Sheet & Deploy to Cloudflare Pages
+
+on:
+  schedule:
+    # Settings 탭의 Daily post time (Asia/Seoul) 09:00 기준 = UTC 00:00
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'site/**'
+      - 'scripts/**'
+      - '.github/workflows/sync-and-deploy.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cloudflare-pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Sync Products sheet to JSON
+        env:
+          SHEET_CSV_URL: ${{ secrets.SHEET_CSV_URL }}
+          PUBLISHED_STATUSES: ${{ vars.PUBLISHED_STATUSES || 'Posted,Ready' }}
+        run: |
+          python3 scripts/sync_sheet.py \
+            --url "$SHEET_CSV_URL" \
+            --out site/data/products.json \
+            --statuses "$PUBLISHED_STATUSES"
+
+      - name: Commit updated data if changed
+        run: |
+          if [ -n "$(git status --porcelain site/data/products.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add site/data/products.json
+            git commit -m "chore(data): sync products from Google Sheet [skip ci]"
+            git push
+          else
+            echo "No data changes detected."
+          fi
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=${{ vars.CF_PAGES_PROJECT || 'dairy-free-korea' }}
