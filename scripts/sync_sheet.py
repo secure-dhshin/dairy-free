@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Google Sheets (Products tab, gid=1526809451) -> static JSON sync script.
+Google Sheets (Products tab, gid=864345434) -> static JSON sync script.
 Uses Python standard library only (zero pip install required).
 
-Exact Sheet structure verified from 1ohAYRnF5P5j275RRZ3CrQpYkStszqYeH5uZRr1YQ5Z0:
+Exact Sheet structure:
 - Rows 1-2: Title & instructions
 - Row 3: Blank
 - Row 4: Actual header row (28 columns)
@@ -23,8 +23,8 @@ REQUIRED_HEADERS = {"Product ID", "Queue status", "Product name (display)", "Cat
 
 DEFAULT_CSV_URL = (
     "https://docs.google.com/spreadsheets/d/"
-    "1ohAYRnF5P5j275RRZ3CrQpYkStszqYeH5uZRr1YQ5Z0"
-    "/export?format=csv&gid=1526809451"
+    "1H1aLDN8DppQx9ylydU5idQ_GHeRAr-LSQ2JDmLQI9-4"
+    "/export?format=csv&gid=864345434"
 )
 
 
@@ -139,8 +139,14 @@ def main() -> int:
     parser.add_argument("--out", default="site/data/products.json", help="Output JSON path")
     parser.add_argument(
         "--statuses",
-        default="Posted,Ready",
+        default="Posted",
         help="Comma-separated Queue status values to publish (use ALL to include every row)",
+    )
+    parser.add_argument(
+        "--include-id",
+        action="append",
+        default=[],
+        help="Specific Product ID to include in output even if Queue status is outside --statuses (repeatable)",
     )
     args = parser.parse_args()
 
@@ -165,13 +171,31 @@ def main() -> int:
     status_counts = Counter(r["queue_status"] for r in parsed_rows)
 
     allowed_raw = [s.strip() for s in args.statuses.split(",") if s.strip()]
+    include_ids = {pid.strip() for pid in args.include_id if pid and pid.strip()}
+
     if any(s.upper() == "ALL" for s in allowed_raw):
-        published = parsed_rows
+        published = list(parsed_rows)
     else:
         allowed_lower = {s.lower() for s in allowed_raw}
-        published = [r for r in parsed_rows if r["queue_status"].lower() in allowed_lower]
+        published = [
+            r
+            for r in parsed_rows
+            if r["queue_status"].lower() in allowed_lower or r["id"] in include_ids
+        ]
 
-    published.sort(key=lambda r: (r["publish_order"], r["id"]))
+    # Deduplicate by Product ID while preserving deterministic ordering
+    deduped = {}
+    for r in published:
+        deduped[r["id"]] = r
+    published = sorted(deduped.values(), key=lambda r: (r["publish_order"], r["id"]))
+
+    included_ids_found = sorted({r["id"] for r in published if r["id"] in include_ids})
+    missing_include_ids = sorted(include_ids - set(included_ids_found))
+    if missing_include_ids:
+        print(
+            f"[WARN] --include-id not found in sheet: {missing_include_ids}",
+            file=sys.stderr,
+        )
 
     warnings = []
     for r in parsed_rows:
@@ -188,6 +212,7 @@ def main() -> int:
         "source_tab": "Products",
         "header_row_detected": header_idx + 1,
         "published_status_filter": allowed_raw,
+        "included_ids": included_ids_found,
         "total_rows_in_sheet": len(parsed_rows),
         "published_count": len(published),
         "status_counts": dict(status_counts),
@@ -201,7 +226,7 @@ def main() -> int:
 
     print(
         f"Synced {len(published)}/{len(parsed_rows)} rows "
-        f"(header row={header_idx + 1}, filter={allowed_raw}) -> {args.out}"
+        f"(header row={header_idx + 1}, filter={allowed_raw}, include_id={included_ids_found}) -> {args.out}"
     )
     if warnings:
         print(f"Data quality warnings ({len(warnings)}):")
