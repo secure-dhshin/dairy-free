@@ -1,21 +1,25 @@
 {
-  "generated_at": "2026-12-26T20:18:03Z",
+  "generated_at": "2026-12-26T20:21:08Z",
   "source_tab": "Products",
   "header_row_detected": 4,
   "published_status_filter": [
     "Posted"
   ],
+  "included_ids": [
+    "DF-20261106-DAIYA-MOZZA"
+  ],
   "total_rows_in_sheet": 43,
-  "published_count": 1,
+  "published_count": 2,
   "status_counts": {
     "Posted": 1,
-    "Needs review": 42
+    "Ready": 1,
+    "Needs review": 41
   },
   "category_counts": {
-    "Milk alternative": 1
+    "Milk alternative": 2
   },
   "brand_counts": {
-    "Daiya": 1
+    "Daiya": 2
   },
   "products": [
     {
@@ -101,6 +105,95 @@
       "verified_on": "2026-11-06",
       "posted_at": "",
       "editor_notes": "Ghost error: Ghost API 405: Error: Request Blocked\nYour request has been blocked due to security or access restrictions."
+    },
+    {
+      "id": "DF-20261106-DAIYA-MOZZA",
+      "publish_order": 3.0,
+      "queue_status": "Ready",
+      "name_display": "Dairy-Free Mozza Shreds",
+      "name_en": "Dairy-Free Mozza Shreds",
+      "editorial_title": "다이야 데어리 프리 모짜 슈레드 / Dairy-Free Mozza Shreds",
+      "brand": "Daiya",
+      "category": "Milk alternative",
+      "country_seller": "Canada / Daiya Foods Canada",
+      "product_url": "https://daiyafoods.com/en-ca/products/dairy-free-mozzarella-shreds",
+      "image_url": "https://daiyafoods.com/cdn/shop/files/00323CA_Dairy-free_Mozza_Shreds_200_g_v1.02-FRONT.png?v=1780960437&width=3000",
+      "image_fallback_used": false,
+      "product_image_urls": [
+        "https://daiyafoods.com/cdn/shop/files/00323CA_Dairy-free_Mozza_Shreds_200_g_v1.02-FRONT.png?v=1780960437&width=3000",
+        "https://daiyafoods.com/cdn/shop/files/00323CA-Dairy-free-Mozza-Shreds-200-g-v1.02-BACK.jpg?v=1780960426&width=3000"
+      ],
+      "usage_image_urls": [
+        "https://daiyafoods.com/cdn/shop/files/Cheese_Shreds_Mozzarella_01_1080x1080_bbb9a108-984d-44a1-bd98-cc0a8124c7ef.jpg?v=1699028029&width=1080"
+      ],
+      "retailer_url": "",
+      "purchase_url": "https://daiyafoods.com/en-ca/products/dairy-free-mozzarella-shreds",
+      "has_retailer_link": false,
+      "net_weight": "200 g",
+      "price_currency": "CAD · 판매 가격 미확인 (게시 전 확인 필요)",
+      "allergen_statement": [
+        "100% plant-based로 소개",
+        "Dairy 및 Gluten이 없는 제품으로 표기",
+        "Daiya Oat Cream™ blend 사용"
+      ],
+      "ingredient_check": [
+        "판매 페이지 성분표에 우유 유래 원재료 미기재",
+        "귀리·완두·코코넛·옥수수 성분 포함",
+        "유제품 알레르기는 실물 포장·제조사 최신 정보 재확인 권장"
+      ],
+      "cross_contact_warning": [
+        "교차접촉·동일 시설 관련 문구: 제품 페이지에서 확인되지 않음",
+        "제조사 또는 실물 포장으로 최신 정보 확인 필요"
+      ],
+      "cross_contact_unconfirmed": true,
+      "ingredients_en": [
+        "Daiya Oat Cream™ blend (water, gluten-free oat flour, pea protein, bacterial cultures, enzymes)",
+        "Tapioca starch",
+        "Coconut oil",
+        "Corn starch",
+        "Expeller pressed safflower oil",
+        "Salt",
+        "Sugars (dextrose)",
+        "Konjac flour",
+        "Natural colour (pumpkin concentrate, water, invert sugar)",
+        "Yeast extract",
+        "Tricalcium phosphate",
+        "Xanthan gum",
+        "Lactic acid",
+        "Natural flavours"
+      ],
+      "ingredients_kr": [
+        "다이야 오트 크림™ 블렌드(물, 글루텐 프리 귀리 가루, 완두 단백질, 박테리아 배양균, 효소)",
+        "타피오카 전분",
+        "코코넛 오일",
+        "옥수수 전분",
+        "압착 추출 홍화유",
+        "소금",
+        "당류(포도당)",
+        "곤약 가루",
+        "천연 색소(호박 농축액, 물, 전화당)",
+        "효모 추출물",
+        "인산삼칼슘",
+        "잔탄검",
+        "젖산",
+        "천연 향료"
+      ],
+      "short_review": [
+        "녹여 먹도록 설계된 식물성 모짜 슈레드",
+        "피자·캐서롤·소스에 활용하기 좋은 타입",
+        "개봉 후 냉장 보관하고 7일 내 섭취 권장; 냉동 가능"
+      ],
+      "tags": [
+        "Dairy-Free",
+        "Plant-based",
+        "Daiya",
+        "Mozzarella alternative",
+        "Canada"
+      ],
+      "verification_source_url": "https://daiyafoods.com/en-ca/products/dairy-free-mozzarella-shreds",
+      "verified_on": "2026-11-06",
+      "posted_at": "",
+      "editor_notes": "공식 Daiya Canada 제품 페이지 기준 · 2026-11-06 확인"
     }
   ]
 }
