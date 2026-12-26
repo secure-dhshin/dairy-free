@@ -1,4 +1,4 @@
-name: Sync Google Sheet & Deploy to Cloudflare Pages
+name: Sync Google Sheet & Deploy to Cloudflare Workers
 
 on:
   schedule:
@@ -11,13 +11,14 @@ on:
     paths:
       - 'site/**'
       - 'scripts/**'
+      - 'wrangler.jsonc'
       - '.github/workflows/sync-and-deploy.yml'
 
 permissions:
   contents: write
 
 concurrency:
-  group: cloudflare-pages-deploy
+  group: cloudflare-workers-deploy
   cancel-in-progress: false
 
 jobs:
@@ -28,7 +29,6 @@ jobs:
         run: |
           git clone --depth=1 --branch main https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git .
 
-          
       - name: Set up Python 3
         uses: actions/setup-python@v5
         with:
@@ -37,12 +37,12 @@ jobs:
       - name: Sync Products sheet to JSON
         env:
           SHEET_CSV_URL: ${{ secrets.SHEET_CSV_URL }}
-          PUBLISHED_STATUSES: ${{ vars.PUBLISHED_STATUSES || 'Posted,Ready' }}
+          PUBLISHED_STATUSES: ${{ secrets.PUBLISHED_STATUSES }}
         run: |
           python3 scripts/sync_sheet.py \
             --url "$SHEET_CSV_URL" \
             --out site/data/products.json \
-            --statuses "$PUBLISHED_STATUSES"
+            --statuses "${PUBLISHED_STATUSES:-Posted,Ready}"
 
       - name: Commit updated data if changed
         run: |
@@ -61,4 +61,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4'
           command: deploy
