@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-26T10:23:41Z",
+  "generated_at": "2026-12-26T10:40:44Z",
   "source_tab": "Products",
   "header_row_detected": 4,
   "published_status_filter": [
@@ -29,8 +29,8 @@
       "category": "Milk alternative",
       "country_seller": "Canada / Daiya Foods Canada",
       "product_url": "https://daiyafoods.com/en-ca/products/dairy-free-cheddar-slices",
-      "image_url": "https://daiyafoods.com/cdn/shop/files/00032CA_Dairy-free_Slices_Cheddar_220_g_v1.02-FRONT.png?v=1781023166&width=3000",
-      "image_fallback_used": true,
+      "image_url": "https://daiyafoods.com/cdn/shop/files/00032CA_Slices_Cheddar_v1.png?v=1797969382&width=2592",
+      "image_fallback_used": false,
       "product_image_urls": [
         "https://daiyafoods.com/cdn/shop/files/00032CA_Dairy-free_Slices_Cheddar_220_g_v1.02-FRONT.png?v=1781023166&width=3000"
       ],
@@ -99,7 +99,7 @@
       ],
       "verification_source_url": "https://daiyafoods.com/en-ca/products/dairy-free-cheddar-slices",
       "verified_on": "2026-11-06",
-      "posted_at": "2026-11-10 17:26",
+      "posted_at": "",
       "editor_notes": "Ghost error: Ghost API 405: Error: Request Blocked\nYour request has been blocked due to security or access restrictions."
     }
   ]
