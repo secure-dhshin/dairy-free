@@ -267,7 +267,7 @@ def main() -> int:
     parser.add_argument("--sheet-id", default=os.environ.get("SHEET_ID", ""))
     parser.add_argument("--sa-json", default=os.environ.get("GCP_SA_KEY_JSON", ""))
     parser.add_argument("--api-key", default=os.environ.get("GEMINI_API_KEY", ""))
-    parser.add_argument("--model", default=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"))
+    parser.add_argument("--model", default=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"))
     parser.add_argument("--tab", default="Products")
     parser.add_argument("--limit", type=int, default=5)
     parser.add_argument("--sleep", type=float, default=5.0, help="Seconds to sleep between rows")
