@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-27T07:11:13Z",
+  "generated_at": "2026-12-27T07:41:18Z",
   "source_tab": "Products",
   "header_row_detected": 4,
   "published_status_filter": [
@@ -10,7 +10,8 @@
   "published_count": 2,
   "status_counts": {
     "Posted": 2,
-    "Needs review": 41
+    "Research": 2,
+    "Needs review": 39
   },
   "category_counts": {
     "Milk alternative": 2
@@ -42,18 +43,18 @@
       "net_weight": "220 g",
       "price_currency": "CAD · 판매 가격 미확인 (게시 전 확인 필요)",
       "allergen_statement": [
-        "Dairy-free cheese; Daiya states it is 100% plant-based",
-        "Made with Daiya Oat Cream™ Blend",
-        "Daiya lists Dairy and Gluten among the common allergens excluded from this product"
+        "100% plant-based로 소개",
+        "Dairy 및 Gluten이 없는 제품으로 표기",
+        "Daiya Oat Cream™ blend 사용"
       ],
       "ingredient_check": [
-        "Official ingredient list does not list milk-derived ingredients",
-        "Contains gluten-free oat flour, pea protein and coconut oil",
-        "Check the latest package label and manufacturer information before purchase or consumption"
+        "판매 페이지 성분표에 우유 유래 원재료 미기재",
+        "귀리·완두·코코넛·옥수수 성분 포함",
+        "유제품 알레르기는 실물 포장·제조사 최신 정보 재확인 권장"
       ],
       "cross_contact_warning": [
-        "Cross-contact or shared-facility statement was not found on the official product page",
-        "Confirm the current package label or contact Daiya for the latest information"
+        "교차접촉·동일 시설 관련 문구: 제품 페이지에서 확인되지 않음",
+        "제조사 또는 실물 포장으로 최신 정보 확인 필요"
       ],
       "cross_contact_unconfirmed": true,
       "ingredients_en": [
