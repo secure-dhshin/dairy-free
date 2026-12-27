@@ -2,7 +2,7 @@ name: Sync Google Sheet & Deploy to Cloudflare Workers
 
 on:
   schedule:
-    # Settings 탭의 Daily post time (Asia/Seoul) 09:00 기준 = UTC 00:00
+    # 매일 09:00 KST (UTC 00:00) 자동 실행
     - cron: '0 0 * * *'
   workflow_dispatch:
   push:
@@ -26,8 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        run: |
-          git clone --depth=1 --branch main https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git .
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
 
       - name: Set up Python 3
         uses: actions/setup-python@v5
@@ -38,7 +40,7 @@ jobs:
         run: |
           python3 -m pip install --disable-pip-version-check google-api-python-client google-auth
 
-      - name: Plan daily Ready candidate
+      - name: Collect all Ready product IDs
         id: plan
         env:
           GCP_SA_KEY_JSON: ${{ secrets.GCP_SA_KEY_JSON }}
@@ -46,37 +48,51 @@ jobs:
         run: |
           python3 scripts/promote_ready_product.py \
             --mode plan \
-            --plan-out /tmp/daily_candidate.json
-          if [ -s /tmp/daily_candidate.json ] && [ "$(cat /tmp/daily_candidate.json)" != "null" ]; then
-            CANDIDATE_ID=$(python3 -c "import json; d=json.load(open('/tmp/daily_candidate.json')); print(d.get('product_id',''))")
+            --tab Products \
+            --ids-out /tmp/ready_ids.txt
+
+          if [ -s /tmp/ready_ids.txt ]; then
+            READY_COUNT="$(grep -c '[^[:space:]]' /tmp/ready_ids.txt || true)"
           else
-            CANDIDATE_ID=""
+            READY_COUNT="0"
           fi
-          echo "candidate_id=${CANDIDATE_ID}" >> "$GITHUB_OUTPUT"
+          echo "ready_count=${READY_COUNT}" >> "$GITHUB_OUTPUT"
 
       - name: Sync Products sheet to JSON
         env:
           SHEET_CSV_URL: ${{ secrets.SHEET_CSV_URL }}
           PUBLISHED_STATUSES: ${{ secrets.PUBLISHED_STATUSES }}
-          CANDIDATE_ID: ${{ steps.plan.outputs.candidate_id }}
         run: |
-          python3 scripts/sync_sheet.py \
-            --url "$SHEET_CSV_URL" \
-            --out site/data/products.json \
-            --statuses "${PUBLISHED_STATUSES:-Posted}" \
-            ${CANDIDATE_ID:+--include-id "$CANDIDATE_ID"}
+          STATUS_FILTER="${PUBLISHED_STATUSES:-Posted}"
+          CMD=(
+            python3 scripts/sync_sheet.py
+            --url "$SHEET_CSV_URL"
+            --out site/data/products.json
+            --statuses "$STATUS_FILTER"
+          )
 
-      - name: Commit updated data and ledger if changed
+          if [ -s /tmp/ready_ids.txt ]; then
+            while IFS= read -r pid; do
+              pid="$(echo "$pid" | xargs)"
+              if [ -n "$pid" ]; then
+                CMD+=(--include-id "$pid")
+              fi
+            done < /tmp/ready_ids.txt
+          fi
+
+          "${CMD[@]}"
+
+      - name: Commit updated products.json if changed
         run: |
-          if [ -n "$(git status --porcelain site/data/products.json data/release_ledger.json)" ]; then
+          if [ -n "$(git status --porcelain site/data/products.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add site/data/products.json
-            [ -f data/release_ledger.json ] && git add data/release_ledger.json
-            git commit -m "chore(data): sync products and release ledger [skip ci]"
+            git commit -m "chore(data): sync Posted and Ready products [skip ci]"
+            git pull --rebase --autostash origin main
             git push
           else
-            echo "No data changes detected."
+            echo "No changes in site/data/products.json."
           fi
 
       - name: Deploy to Cloudflare Workers
@@ -89,35 +105,12 @@ jobs:
           command: deploy
 
       - name: Write back Posted status to Google Sheet
-        if: success() && steps.plan.outputs.candidate_id != ''
+        if: success() && steps.plan.outputs.ready_count != '0'
         env:
           GCP_SA_KEY_JSON: ${{ secrets.GCP_SA_KEY_JSON }}
           SHEET_ID: ${{ secrets.SHEET_ID }}
         run: |
-          python3 scripts/promote_ready_product.py --mode commit
-
-      - name: Commit written_back ledger status
-        if: success() && steps.plan.outputs.candidate_id != ''
-        run: |
-          if [ -n "$(git status --porcelain data/release_ledger.json)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add data/release_ledger.json
-            git commit -m "chore(ledger): mark daily candidate written_back [skip ci]"
-            git push
-          fi
-
-      - name: Mark recovery if failed after deploy
-        if: failure() && steps.deploy.outcome == 'success' && steps.plan.outputs.candidate_id != ''
-        env:
-          GCP_SA_KEY_JSON: ${{ secrets.GCP_SA_KEY_JSON }}
-          SHEET_ID: ${{ secrets.SHEET_ID }}
-        run: |
-          python3 scripts/promote_ready_product.py --mode mark-recovery
-          if [ -n "$(git status --porcelain data/release_ledger.json)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add data/release_ledger.json
-            git commit -m "chore(ledger): mark needs_recovery [skip ci]"
-            git push
-          fi
+          python3 scripts/promote_ready_product.py \
+            --mode commit \
+            --tab Products \
+            --ids-out /tmp/ready_ids.txt
