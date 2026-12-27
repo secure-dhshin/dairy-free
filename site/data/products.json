@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-27T09:13:29Z",
+  "generated_at": "2026-12-27T09:15:50Z",
   "source_tab": "Products",
   "header_row_detected": 4,
   "published_status_filter": [
@@ -10,7 +10,8 @@
   "published_count": 4,
   "status_counts": {
     "Posted": 4,
-    "Needs review": 39
+    "Ready": 1,
+    "Needs review": 38
   },
   "category_counts": {
     "Milk alternative": 4
