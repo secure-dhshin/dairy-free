@@ -1,0 +1,49 @@
+name: Enrich Research Rows in Google Sheet
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: '한 번에 처리할 Research 행 수'
+        required: false
+        default: '5'
+  schedule:
+    # 매일 08:00 KST (UTC 23:00 전날) - 09:00 배포 전 사전 정리용
+    - cron: '0 23 * * *'
+
+concurrency:
+  group: dfk-enrich-research
+  cancel-in-progress: false
+
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (SHA-256 safe)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .git
+          git init --object-format=sha256 -b main .
+          git config --local gc.auto 0
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --no-tags --prune --depth=1 origin main
+          git checkout -B main FETCH_HEAD
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Google Sheets dependencies
+        run: |
+          python3 -m pip install --disable-pip-version-check google-api-python-client google-auth
+
+      - name: Enrich Research rows via Gemini
+        env:
+          GCP_SA_KEY_JSON: ${{ secrets.GCP_SA_KEY_JSON }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LIMIT: ${{ inputs.limit || '5' }}
+        run: |
+          python3 scripts/enrich_research_rows.py --tab Products --limit "$LIMIT"
