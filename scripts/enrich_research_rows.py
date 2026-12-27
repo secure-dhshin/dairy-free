@@ -91,6 +91,53 @@ def fetch_page_excerpt(url: str, max_chars: int = 6000) -> str:
     except Exception as exc:
         return f"[fetch_error: {exc}]"
 
+def search_product_grounding(api_key: str, model: str, row_map: dict, page_excerpt: str) -> dict:
+    """1단계: Google Search 그라운딩으로 제품 성분/알레르기/출처 URL 수집."""
+    endpoint = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={api_key}"
+    )
+    query_hint = " ".join(
+        part for part in (
+            row_map.get("Brand", ""),
+            row_map.get("Product name (display)", ""),
+            row_map.get("Product ID", ""),
+            "dairy-free ingredients allergens",
+        ) if part
+    )
+    prompt = (
+        f"다음 유제품 대체식품의 공식 성분표, 알레르기 표시, 교차접촉 주의사항, 중량/가격을 웹 검색으로 확인하세요.\n"
+        f"검색 힌트: {query_hint}\n"
+        f"기존 URL 발췌: {page_excerpt}\n"
+        f"추측하지 말고 확인된 사실과 출처만 요약하세요."
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "tools": [{"google_search": {}}],
+        "generationConfig": {"temperature": 0.1},
+    }
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+
+    candidate = (body.get("candidates") or [{}])[0]
+    parts = (candidate.get("content") or {}).get("parts") or []
+    summary = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+
+    chunks = ((candidate.get("groundingMetadata") or {}).get("groundingChunks")) or []
+    sources = []
+    for ch in chunks:
+        web = ch.get("web") or {}
+        if web.get("uri"):
+            sources.append({"title": web.get("title", ""), "uri": web["uri"]})
+
+    return {"summary": summary, "sources": sources}
+
 
 def call_gemini_extract(api_key: str, model: str, row_context: dict, page_excerpt: str) -> dict:
     endpoint = (
@@ -177,8 +224,9 @@ def main() -> int:
         row_map = {h: (row[i].strip() if i < len(row) else "") for i, h in enumerate(headers)}
         source_url = row_map.get("Verification source URL") or row_map.get("Product URL") or ""
         excerpt = fetch_page_excerpt(source_url)
+        grounded = search_product_grounding(args.api_key, args.model, row_map, excerpt)
 
-        extracted = call_gemini_extract(args.api_key, args.model, row_map, excerpt)
+        extracted = call_gemini_extract(args.api_key, args.model, row_map, grounded["summary"] + grounded["sources"])
 
         for col_name in TARGET_COLUMNS:
             if col_name not in col_idx:
