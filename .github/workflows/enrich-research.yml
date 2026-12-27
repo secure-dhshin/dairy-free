@@ -6,7 +6,13 @@ on:
       limit:
         description: '한 번에 처리할 Research 행 수'
         required: false
-        default: '5'
+        default: '2'
+        type: string
+      skip_grounding:
+        description: 'Google Search 그라운딩 생략 여부 (true/false)'
+        required: false
+        default: 'false'
+        type: string
   schedule:
     # 매일 08:00 KST (UTC 23:00 전날) - 09:00 배포 전 사전 정리용
     - cron: '0 23 * * *'
@@ -44,10 +50,18 @@ jobs:
           GCP_SA_KEY_JSON: ${{ secrets.GCP_SA_KEY_JSON }}
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          LIMIT: ${{ inputs.limit || '5' }}
+          GEMINI_MODEL: gemini-3.5-flash-lite
+          INPUT_LIMIT: ${{ inputs.limit }}
+          SKIP_GROUNDING: ${{ inputs.skip_grounding }}
         run: |
+          LIMIT="${INPUT_LIMIT:-2}"
+          EXTRA_FLAGS=""
+          if [ "${SKIP_GROUNDING:-false}" = "true" ]; then
+            EXTRA_FLAGS="--skip-grounding"
+          fi
           python3 scripts/enrich_research_rows.py \
             --tab Products \
             --limit "$LIMIT" \
-            --sleep 5 \
-            --max-retries 4
+            --sleep 15 \
+            --max-retries 4 \
+            $EXTRA_FLAGS
