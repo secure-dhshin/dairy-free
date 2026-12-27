@@ -25,11 +25,16 @@ jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 1
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .git
+          git init --object-format=sha256 -b main .
+          git config --local gc.auto 0
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --no-tags --prune --depth=1 origin main
+          git checkout -B main FETCH_HEAD
 
       - name: Set up Python 3
         uses: actions/setup-python@v5
