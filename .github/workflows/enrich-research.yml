@@ -46,4 +46,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           LIMIT: ${{ inputs.limit || '5' }}
         run: |
-          python3 scripts/enrich_research_rows.py --tab Products --limit "$LIMIT"
+          python3 scripts/enrich_research_rows.py \
+            --tab Products \
+            --limit "$LIMIT" \
+            --sleep 5 \
+            --max-retries 4
