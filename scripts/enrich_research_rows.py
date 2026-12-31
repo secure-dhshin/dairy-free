@@ -359,8 +359,7 @@ def main() -> int:
         if status not in ("", "Research"):
             continue
 
-        print(f"
-[{processed+1}/{args.limit}] Row {sheet_row_num}: {name} ({url})")
+        print(f"[{processed+1}/{args.limit}] Row {sheet_row_num}: {name} ({url})")
 
         updates: List[Tuple[str, str]] = []
         if not pid:
