@@ -45,23 +45,10 @@ jobs:
         run: |
           python3 -m pip install --disable-pip-version-check google-api-python-client google-auth
 
-      - name: Enrich Research rows via Gemini
+      - name: Enrich Research rows
         env:
-          GCP_SA_KEY_JSON: ${{ secrets.GCP_SA_KEY_JSON }}
-          SHEET_ID: ${{ secrets.SHEET_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-3.5-flash-lite
-          INPUT_LIMIT: ${{ inputs.limit }}
-          SKIP_GROUNDING: ${{ inputs.skip_grounding }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
-          LIMIT="${INPUT_LIMIT:-2}"
-          EXTRA_FLAGS=""
-          if [ "${SKIP_GROUNDING:-false}" = "true" ]; then
-            EXTRA_FLAGS="--skip-grounding"
-          fi
-          python3 scripts/enrich_research_rows.py \
-            --tab Products \
-            --limit "$LIMIT" \
-            --sleep 15 \
-            --max-retries 4 \
-            $EXTRA_FLAGS
+          python scripts/enrich_research_rows.py --skip-grounding --sleep 5 --limit 10
