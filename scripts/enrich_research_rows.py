@@ -1,36 +1,53 @@
 #!/usr/bin/env python3
 """
-Enrich Google Sheets 'Products' rows where Queue status == 'Research'
-using:
-  1) Optional HTTP page excerpt fetch (Product URL / Verification source URL)
-  2) Gemini API + Google Search grounding (collect facts & source URIs)
-  3) Gemini API structured JSON output (map to 28-column Products schema)
-  4) Write-back only to empty target cells + Verification source URL fallback
-  5) Transition Queue status -> 'Needs review' (never auto-promote to 'Ready')
+enrich_research_rows.py
+
+Google Sheets 'Products' 탭(4행 헤더, 28컬럼 기준)에서
+최소한 'Product name (display)'와 'Product URL'만 입력된 행(또는 Queue status == 'Research' / 빈 값)을 찾아
+1) 빈 Product ID / Publish order 자동 채번
+2) Product URL 페이지 HTML/텍스트 추출 (그라운딩 없이도 공식 성분·설명 보강 가능)
+3) 기존 작성 행을 few-shot 스타일 예시로 삼아 Gemini API로 28컬럼 JSON 구조화
+4) 기존 값이 있는 셀은 보호하면서 시트에 업데이트하고 Queue status를 'Needs review'로 변경
+
+필수 환경변수:
+  - GEMINI_API_KEY
+  - GOOGLE_SHEET_ID
+  - GOOGLE_SERVICE_ACCOUNT_JSON  (서비스 계정 JSON 본문 또는 파일 경로)
+
+선택 환경변수:
+  - GOOGLE_SHEET_TAB (기본값: Products)
+  - GEMINI_MODEL (기본값: gemini-3.5-flash-lite)
 """
 
+from __future__ import annotations
+
 import argparse
+import datetime as dt
+import html
 import json
 import os
 import re
 import sys
 import time
-import urllib.error
-import urllib.request
-from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
-from google.oauth2.service_account import Credentials
-from googleapiclient.discovery import build
+import requests
 
-SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+# Google Sheets API (gspread 대신 표준 google-api-python-client 사용 가능; 여기서는 gspread 우선 지원)
+try:
+    import gspread
+    from google.oauth2.service_account import Credentials
+except ImportError:
+    gspread = None
+    Credentials = None
 
-TARGET_COLUMNS = [
-    "Product name (display)",
+HEADER_ROW_INDEX = 4  # 1-based (Google Sheets 4행이 헤더)
+DATA_START_ROW = 5    # 1-based
+
+TARGET_FIELDS = [
     "Brand",
     "Category",
     "Country / seller",
-    "Image URL",
-    "Retailer / purchase link",
     "Allergen statement",
     "Ingredient check",
     "Cross-contact warning",
@@ -44,360 +61,360 @@ TARGET_COLUMNS = [
     "Ingredients (EN)",
     "Ingredients (KR)",
     "Product image URLs (one per line)",
-    "Usage image URLs (one per line)",
     "Net weight / size",
     "Price / currency",
 ]
 
-RESPONSE_SCHEMA = {
-    "type": "OBJECT",
-    "properties": {col: {"type": "STRING"} for col in TARGET_COLUMNS},
-    "required": [
-        "Brand",
-        "Category",
-        "Allergen statement",
-        "Ingredient check",
-        "Cross-contact warning",
-        "Ingredients (EN)",
-        "Ingredients (KR)",
-        "Short review",
-    ],
+# 자동 덮어쓰기를 피해야 하는 보호 컬럼
+PROTECTED_COLUMNS = {
+    "Product ID",
+    "Publish order",
+    "Queue status",
+    "Product name (display)",
+    "Product URL",
+    "Ghost post ID",
+    "Posted at",
 }
 
 
-def col_to_letter(idx_zero_based: int) -> str:
+def load_service_account_creds():
+    if gspread is None or Credentials is None:
+        raise RuntimeError(
+            "gspread 및 google-auth가 필요합니다. `pip install gspread google-auth requests`를 실행하세요."
+        )
+    raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+    if not raw:
+        raise RuntimeError("환경변수 GOOGLE_SERVICE_ACCOUNT_JSON이 설정되지 않았습니다.")
+
+    scopes = [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/drive.readonly",
+    ]
+    if raw.startswith("{"):
+        info = json.loads(raw)
+        return Credentials.from_service_account_info(info, scopes=scopes)
+    if os.path.exists(raw):
+        return Credentials.from_service_account_file(raw, scopes=scopes)
+    raise RuntimeError("GOOGLE_SERVICE_ACCOUNT_JSON이 유효한 JSON 문자열이나 파일 경로가 아닙니다.")
+
+
+def slugify_id_part(text: str, max_len: int = 24) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "-", (text or "").upper()).strip("-")
+    if not cleaned:
+        return "ITEM"
+    return cleaned[:max_len].strip("-")
+
+
+def generate_product_id(name: str, existing_ids: set[str]) -> str:
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y%m%d")
+    base = f"DF-{today}-{slugify_id_part(name)}"
+    if base not in existing_ids:
+        return base
+    idx = 2
+    while f"{base}-{idx}" in existing_ids:
+        idx += 1
+    return f"{base}-{idx}"
+
+
+def next_publish_order(rows: List[List[str]], col_map: Dict[str, int]) -> int:
+    idx = col_map.get("Publish order")
+    if idx is None:
+        return 1
+    max_order = 0
+    for r in rows:
+        if idx < len(r):
+            val = str(r[idx]).strip()
+            if val.isdigit():
+                max_order = max(max_order, int(val))
+    return max_order + 1
+
+
+def fetch_page_context(url: str, timeout: int = 15) -> str:
+    """Product URL에서 메타 설명/본문 텍스트를 간단히 추출합니다."""
+    if not url or not url.startswith(("http://", "https://")):
+        return ""
+    try:
+        resp = requests.get(
+            url,
+            timeout=timeout,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (compatible; DairyFreeKoreaBot/1.0; "
+                    "+https://github.com/secure-dhshin/dairy-free)"
+                )
+            },
+        )
+        if resp.status_code >= 400:
+            return f"[HTTP {resp.status_code} while fetching URL]"
+        raw_html = resp.text
+
+        # script/style 제거 후 텍스트 정제
+        cleaned = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", raw_html, flags=re.S | re.I)
+        # og:image 힌트 추출
+        og_imgs = re.findall(
+            r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
+            raw_html,
+            flags=re.I,
+        )
+        text = re.sub(r"<[^>]+>", " ", cleaned)
+        text = html.unescape(text)
+        text = re.sub(r"\s+", " ", text).strip()
+
+        parts = []
+        if og_imgs:
+            parts.append("OG_IMAGE_CANDIDATES: " + " | ".join(dict.fromkeys(og_imgs[:3])))
+        parts.append("PAGE_TEXT_EXCERPT: " + text[:7000])
+        return "\n".join(parts)
+    except Exception as e:
+        return f"[URL fetch error: {e}]"
+
+
+def pick_style_examples(rows: List[List[str]], header: List[str], col_map: Dict[str, int], limit: int = 2) -> List[Dict[str, str]]:
+    """기존 Posted/Needs review 행 중 내용이 충실한 행을 few-shot 예시로 선택합니다."""
+    examples = []
+    status_idx = col_map.get("Queue status")
+    ing_en_idx = col_map.get("Ingredients (EN)")
+    for r in rows:
+        status = r[status_idx].strip() if status_idx is not None and status_idx < len(r) else ""
+        ing_en = r[ing_en_idx].strip() if ing_en_idx is not None and ing_en_idx < len(r) else ""
+        if status in ("Posted", "Ready", "Needs review") and ing_en:
+            ex = {}
+            for field in ["Product name (display)", "Product URL"] + TARGET_FIELDS:
+                i = col_map.get(field)
+                if i is not None and i < len(r):
+                    ex[field] = r[i]
+            examples.append(ex)
+            if len(examples) >= limit:
+                break
+    return examples
+
+
+def call_gemini(
+    api_key: str,
+    model: str,
+    product_name: str,
+    product_url: str,
+    page_context: str,
+    examples: List[Dict[str, str]],
+    skip_grounding: bool = False,
+    max_retries: int = 4,
+) -> Dict[str, str]:
+    today_str = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y-%m-%d")
+
+    system_prompt = (
+        "You are a data normalizer for the Dairy-Free Korea 'Products' Google Sheet (28 columns).\n"
+        "Follow these strict rules:\n"
+        "1. Return ONLY a valid JSON object containing exactly the requested keys.\n"
+        "2. Match the bullet ('• ') style, tone, and Korean/English pairing of the style examples.\n"
+        "3. Keep 'Ingredients (EN)' and 'Ingredients (KR)' aligned line-by-line (same number of bullets).\n"
+        "4. Never invent prices, allergen clearances, shared-facility claims, or image URLs.\n"
+        "   - If price is unknown, write 'KRW/CAD · 판매 가격 미확인 (게시 전 확인 필요)'.\n"
+        "   - If cross-contact info is absent, state clearly that it was not found on the official page.\n"
+        "   - If image URL is not explicitly present in the context, leave '' .\n"
+        f"5. Set 'Verified on' to '{today_str}' and 'Verification source URL' to the official URL used.\n"
+    )
+
+    user_prompt = json.dumps(
+        {
+            "target_fields": TARGET_FIELDS,
+            "product_input": {
+                "Product name (display)": product_name,
+                "Product URL": product_url,
+            },
+            "fetched_page_context": page_context,
+            "style_examples": examples,
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    payload: Dict[str, Any] = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": {
+            "temperature": 0.2,
+            "responseMimeType": "application/json",
+        },
+    }
+    if not skip_grounding:
+        payload["tools"] = [{"google_search": {}}]
+
+    last_err: Optional[Exception] = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            resp = requests.post(
+                endpoint,
+                params={"key": api_key},
+                json=payload,
+                timeout=60,
+            )
+            if resp.status_code == 429:
+                wait = min(60, 5 * (2 ** (attempt - 1)))
+                print(f"  [WARN] 429 Rate Limit. {wait}초 대기 후 재시도 ({attempt}/{max_retries})...")
+                time.sleep(wait)
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+            ).strip()
+            # 코드블록 감쌈 방어
+            text = re.sub(r"^```(?:json)?\s*", "", text)
+            text = re.sub(r"\s*```$", "", text)
+            parsed = json.loads(text)
+            if not isinstance(parsed, dict):
+                raise ValueError("Gemini 응답이 JSON 객체가 아닙니다.")
+            return {k: str(parsed.get(k, "") or "").strip() for k in TARGET_FIELDS}
+        except Exception as e:
+            last_err = e
+            wait = min(30, 3 * attempt)
+            print(f"  [WARN] Gemini 호출 실패 ({attempt}/{max_retries}): {e} -> {wait}초 후 재시도")
+            time.sleep(wait)
+    raise RuntimeError(f"Gemini API 호출 최종 실패: {last_err}")
+
+
+def col_letter(col_idx_1based: int) -> str:
     result = ""
-    n = idx_zero_based + 1
+    n = col_idx_1based
     while n > 0:
         n, rem = divmod(n - 1, 26)
         result = chr(65 + rem) + result
     return result
 
 
-def get_sheets_service(sa_json_str: str):
-    creds = Credentials.from_service_account_info(json.loads(sa_json_str), scopes=SCOPES)
-    return build("sheets", "v4", credentials=creds, cache_discovery=False)
-
-
-def fetch_page_excerpt(url: str, max_chars: int = 5000) -> str:
-    if not url or not url.startswith(("http://", "https://")):
-        return ""
-    try:
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; DairyFreeBot/1.0)"},
-        )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            html = resp.read().decode("utf-8", errors="ignore")
-        text = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>", " ", html, flags=re.S | re.I)
-        text = re.sub(r"<[^>]+>", " ", text)
-        text = re.sub(r"\s+", " ", text).strip()
-        return text[:max_chars]
-    except Exception as exc:
-        return f"[fetch_error: {exc}]"
-
-
-def post_gemini_with_retry(
-    api_key: str,
-    model: str,
-    payload: dict,
-    max_retries: int = 4,
-    base_sleep: float = 5.0,
-) -> dict:
-    endpoint = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
-    data = json.dumps(payload).encode("utf-8")
-
-    for attempt in range(max_retries + 1):
-        req = urllib.request.Request(
-            endpoint,
-            data=data,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=75) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", errors="ignore")
-            if exc.code in (429, 500, 502, 503, 504) and attempt < max_retries:
-                wait = base_sleep * (2**attempt)
-                print(
-                    f"[WARN] Gemini HTTP {exc.code} (attempt {attempt + 1}/{max_retries}), "
-                    f"retrying in {wait:.1f}s...",
-                    file=sys.stderr,
-                )
-                time.sleep(wait)
-                continue
-            raise RuntimeError(f"Gemini API HTTP {exc.code}: {body[:500]}") from exc
-
-
-def search_product_grounding(
-    api_key: str,
-    model: str,
-    row_map: dict,
-    page_excerpt: str,
-    max_retries: int,
-    base_sleep: float,
-) -> dict:
-    """Step 1: Collect verified facts and source URIs using Google Search grounding."""
-    query_hint = " ".join(
-        part
-        for part in (
-            row_map.get("Brand", ""),
-            row_map.get("Product name (display)", ""),
-            row_map.get("Product name (EN)", ""),
-            row_map.get("Product ID", ""),
-            "dairy-free ingredients allergens",
-        )
-        if part
-    )
-    prompt = (
-        "다음 유제품 대체식품의 공식 성분표, 알레르기 표시, 교차접촉 주의사항, "
-        "중량/가격, 공식 판매/제조사 페이지 URL을 웹 검색으로 확인하세요.\n"
-        f"검색 힌트: {query_hint}\n"
-        f"기존 페이지 발췌: {page_excerpt}\n"
-        "규칙:\n"
-        "- 추측하거나 확인되지 않은 안전 보증을 작성하지 마세요.\n"
-        "- 원문 성분(EN)과 한국어 요약, 알레르기/교차접촉 문구, 출처를 구분해 정리하세요."
-    )
-    payload = {
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "tools": [{"google_search": {}}],
-        "generationConfig": {"temperature": 0.1},
-    }
-    body = post_gemini_with_retry(
-        api_key=api_key,
-        model=model,
-        payload=payload,
-        max_retries=max_retries,
-        base_sleep=base_sleep,
-    )
-
-    candidate = (body.get("candidates") or [{}])[0]
-    parts = (candidate.get("content") or {}).get("parts") or []
-    summary = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
-
-    chunks = ((candidate.get("groundingMetadata") or {}).get("groundingChunks")) or []
-    sources = []
-    seen_uris = set()
-    for ch in chunks:
-        web = ch.get("web") or {}
-        uri = (web.get("uri") or "").strip()
-        if uri and uri not in seen_uris:
-            seen_uris.add(uri)
-            sources.append({"title": (web.get("title") or "").strip(), "uri": uri})
-
-    return {"summary": summary, "sources": sources}
-
-
-def call_gemini_extract(
-    api_key: str,
-    model: str,
-    row_map: dict,
-    page_excerpt: str,
-    grounded: dict,
-    max_retries: int,
-    base_sleep: float,
-) -> dict:
-    """Step 2: Structure grounded findings into the Products sheet schema."""
-    context = {
-        "existing_row": row_map,
-        "page_excerpt": page_excerpt,
-        "grounded_summary": grounded.get("summary", ""),
-        "grounded_sources": grounded.get("sources", []),
-    }
-    prompt = (
-        "당신은 Dairy Free Korea의 제품 데이터 구조화 어시스턴트입니다.\n"
-        "제공된 existing_row, page_excerpt, grounded_summary, grounded_sources만 사용해 "
-        "스키마 필드를 채우세요.\n"
-        "규칙:\n"
-        "1. 추측이나 허위 알레르기 안전 보증을 절대 쓰지 마세요.\n"
-        "2. 교차접촉 정보가 불명확하면 '확인 필요(제조사 포장 재확인)'로 적으세요.\n"
-        "3. Ingredients (EN)과 Ingredients (KR)은 한 줄에 한 항목씩 줄바꿈으로 구분하세요.\n"
-        "4. Verification source URL에는 grounded_sources 중 가장 신뢰할 수 있는 공식/판매처 URL을 넣으세요.\n"
-        "5. 확인되지 않은 값은 빈 문자열('')로 두세요.\n\n"
-        f"{json.dumps(context, ensure_ascii=False, indent=2)}"
-    )
-    payload = {
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0.1,
-            "responseMimeType": "application/json",
-            "responseSchema": RESPONSE_SCHEMA,
-        },
-    }
-    body = post_gemini_with_retry(
-        api_key=api_key,
-        model=model,
-        payload=payload,
-        max_retries=max_retries,
-        base_sleep=base_sleep,
-    )
-
-    candidates = body.get("candidates") or []
-    parts = ((candidates[0].get("content") or {}).get("parts")) if candidates else []
-    text = (parts[0].get("text") if parts else "") or "{}"
-    return json.loads(text)
-
-
-def pick_verification_url(row_map: dict, extracted: dict, grounded: dict) -> str:
-    existing_verify = (row_map.get("Verification source URL") or "").strip()
-    if existing_verify.startswith(("http://", "https://")):
-        return existing_verify
-
-    extracted_url = (extracted.get("Verification source URL") or "").strip()
-    sources = grounded.get("sources") or []
-    source_uris = {s["uri"] for s in sources if s.get("uri")}
-
-    # Prefer URL actually returned by grounding chunks; otherwise fall back to first source URI
-    if extracted_url in source_uris:
-        return extracted_url
-    if sources:
-        return sources[0]["uri"]
-    if extracted_url.startswith(("http://", "https://")):
-        return extracted_url
-    return ""
-
-
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Enrich Research rows in Products sheet")
-    parser.add_argument("--sheet-id", default=os.environ.get("SHEET_ID", ""))
-    parser.add_argument("--sa-json", default=os.environ.get("GCP_SA_KEY_JSON", ""))
-    parser.add_argument("--api-key", default=os.environ.get("GEMINI_API_KEY", ""))
-    parser.add_argument("--model", default=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"))
-    parser.add_argument("--tab", default="Products")
-    parser.add_argument("--limit", type=int, default=5)
+    parser = argparse.ArgumentParser(description="Enrich minimal Research rows in Google Sheets using Gemini.")
+    parser.add_argument("--sheet-id", default=os.environ.get("GOOGLE_SHEET_ID", ""), help="Google Sheet ID")
+    parser.add_argument("--tab", default=os.environ.get("GOOGLE_SHEET_TAB", "Products"), help="Worksheet tab name")
+    parser.add_argument("--model", default=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"), help="Gemini model name")
+    parser.add_argument("--skip-grounding", action="store_true", help="Disable google_search grounding tool (avoids 429)")
     parser.add_argument("--sleep", type=float, default=5.0, help="Seconds to sleep between rows")
-    parser.add_argument("--max-retries", type=int, default=4)
-    parser.add_argument("--skip-grounding", action="store_true")
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--limit", type=int, default=10, help="Max rows to process in one run")
+    parser.add_argument("--dry-run", action="store_true", help="Do not write changes back to Google Sheets")
+    parser.add_argument("--overwrite-existing", action="store_true", help="Overwrite non-empty target fields")
     args = parser.parse_args()
 
-    if not args.sheet_id or not args.sa_json or not args.api_key:
-        print("Missing SHEET_ID, GCP_SA_KEY_JSON, or GEMINI_API_KEY", file=sys.stderr)
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        print("[ERROR] 환경변수 GEMINI_API_KEY가 필요합니다.", file=sys.stderr)
+        return 1
+    if not args.sheet_id:
+        print("[ERROR] GOOGLE_SHEET_ID 또는 --sheet-id 인자가 필요합니다.", file=sys.stderr)
         return 1
 
-    service = get_sheets_service(args.sa_json)
-    values = (
-        service.spreadsheets()
-        .values()
-        .get(spreadsheetId=args.sheet_id, range=f"{args.tab}!A1:AB")
-        .execute()
-        .get("values", [])
+    creds = load_service_account_creds()
+    gc = gspread.authorize(creds)
+    ws = gc.open_by_key(args.sheet_id).worksheet(args.tab)
+
+    all_values = ws.get_all_values()
+    if len(all_values) < HEADER_ROW_INDEX:
+        print("[ERROR] 시트에 4행 헤더가 없습니다.", file=sys.stderr)
+        return 1
+
+    header = [h.strip() for h in all_values[HEADER_ROW_INDEX - 1]]
+    col_map = {name: i for i, name in enumerate(header)}
+    data_rows = all_values[DATA_START_ROW - 1 :]
+
+    required_cols = ["Product ID", "Publish order", "Queue status", "Product name (display)", "Product URL"]
+    missing_cols = [c for c in required_cols if c not in col_map]
+    if missing_cols:
+        print(f"[ERROR] 필수 헤더 컬럼이 없습니다: {missing_cols}", file=sys.stderr)
+        return 1
+
+    existing_ids = {
+        r[col_map["Product ID"]].strip()
+        for r in data_rows
+        if col_map["Product ID"] < len(r) and r[col_map["Product ID"]].strip()
+    }
+    order_counter = next_publish_order(data_rows, col_map)
+    examples = pick_style_examples(data_rows, header, col_map, limit=2)
+
+    print(
+        f"Loaded {len(data_rows)} data rows from '{args.tab}'. "
+        f"Next Publish order={order_counter}, style examples={len(examples)}, "
+        f"model={args.model}, skip_grounding={args.skip_grounding}"
     )
-    if len(values) < 5:
-        print("No data rows found.")
-        return 0
 
-    headers = [h.strip() for h in values[3]]
-    col_idx = {h: i for i, h in enumerate(headers)}
-    status_i = col_idx["Queue status"]
-    id_i = col_idx["Product ID"]
-
-    updates = []
     processed = 0
-    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-    for row_num, row in enumerate(values[4:], start=5):
+    for offset, row in enumerate(data_rows):
         if processed >= args.limit:
             break
-        status = row[status_i].strip() if status_i < len(row) else ""
-        if status.lower() != "research":
+        sheet_row_num = DATA_START_ROW + offset
+
+        # 행 길이를 헤더 길이에 맞춰 패딩
+        padded = row + [""] * max(0, len(header) - len(row))
+        status = padded[col_map["Queue status"]].strip()
+        name = padded[col_map["Product name (display)"]].strip()
+        url = padded[col_map["Product URL"]].strip()
+        pid = padded[col_map["Product ID"]].strip()
+        porder = padded[col_map["Publish order"]].strip()
+
+        # 최소 입력(이름 + URL)이 있고 상태가 Research이거나 비어 있는 행만 처리
+        if not name or not url:
+            continue
+        if status not in ("", "Research"):
             continue
 
-        row_map = {h: (row[i].strip() if i < len(row) else "") for i, h in enumerate(headers)}
-        source_url = row_map.get("Verification source URL") or row_map.get("Product URL") or ""
-        excerpt = fetch_page_excerpt(source_url)
+        print(f"
+[{processed+1}/{args.limit}] Row {sheet_row_num}: {name} ({url})")
 
-        if args.skip_grounding:
-            grounded = {"summary": "", "sources": []}
-        else:
-            grounded = search_product_grounding(
-                api_key=args.api_key,
-                model=args.model,
-                row_map=row_map,
-                page_excerpt=excerpt,
-                max_retries=args.max_retries,
-                base_sleep=args.sleep,
-            )
+        updates: List[Tuple[str, str]] = []
+        if not pid:
+            pid = generate_product_id(name, existing_ids)
+            existing_ids.add(pid)
+            updates.append((f"{col_letter(col_map['Product ID'] + 1)}{sheet_row_num}", pid))
+            print(f"  -> Auto Product ID: {pid}")
 
-        extracted = call_gemini_extract(
-            api_key=args.api_key,
+        if not porder:
+            porder = str(order_counter)
+            order_counter += 1
+            updates.append((f"{col_letter(col_map['Publish order'] + 1)}{sheet_row_num}", porder))
+            print(f"  -> Auto Publish order: {porder}")
+
+        page_context = fetch_page_context(url)
+        enriched = call_gemini(
+            api_key=api_key,
             model=args.model,
-            row_map=row_map,
-            page_excerpt=excerpt,
-            grounded=grounded,
-            max_retries=args.max_retries,
-            base_sleep=args.sleep,
+            product_name=name,
+            product_url=url,
+            page_context=page_context,
+            examples=examples,
+            skip_grounding=args.skip_grounding,
         )
 
-        chosen_source_url = pick_verification_url(row_map, extracted, grounded)
-        if chosen_source_url:
-            extracted["Verification source URL"] = chosen_source_url
-            if not (row_map.get("Verified on") or "").strip():
-                extracted["Verified on"] = today_utc
-
-        for col_name in TARGET_COLUMNS:
-            if col_name not in col_idx:
+        for field, value in enriched.items():
+            if field in PROTECTED_COLUMNS or field not in col_map:
                 continue
-            i = col_idx[col_name]
-            existing_val = row[i].strip() if i < len(row) else ""
-            new_val = (extracted.get(col_name) or "").strip()
-            if not existing_val and new_val:
-                updates.append(
-                    {
-                        "range": f"{args.tab}!{col_to_letter(i)}{row_num}",
-                        "values": [[new_val]],
-                    }
-                )
+            c_idx = col_map[field]
+            current_val = padded[c_idx].strip()
+            if current_val and not args.overwrite_existing:
+                continue
+            if value:
+                cell_a1 = f"{col_letter(c_idx + 1)}{sheet_row_num}"
+                updates.append((cell_a1, value))
 
-        # Move to Needs review for human verification before Ready/Posted
-        updates.append(
-            {
-                "range": f"{args.tab}!{col_to_letter(status_i)}{row_num}",
-                "values": [["Needs review"]],
-            }
-        )
-        if "Editor notes" in col_idx:
-            ei = col_idx["Editor notes"]
-            prev_note = row[ei].strip() if ei < len(row) else ""
-            src_count = len(grounded.get("sources") or [])
-            auto_note = f"[auto-enriched {today_utc} via {args.model}, sources={src_count}]"
-            merged_note = (
-                f"{prev_note} {auto_note}".strip() if auto_note not in prev_note else prev_note
-            )
-            updates.append(
-                {
-                    "range": f"{args.tab}!{col_to_letter(ei)}{row_num}",
-                    "values": [[merged_note]],
-                }
-            )
+        # 보강 완료 후 상태를 'Needs review'로 전환
+        status_cell = f"{col_letter(col_map['Queue status'] + 1)}{sheet_row_num}"
+        updates.append((status_cell, "Needs review"))
+
+        if args.dry_run:
+            print(f"  [DRY-RUN] {len(updates)}개 셀 업데이트 예정 (Product ID={pid}, order={porder})")
+            print(json.dumps(enriched, ensure_ascii=False, indent=2)[:800])
+        else:
+            batch_data = [{"range": rng, "values": [[val]]} for rng, val in updates]
+            ws.batch_update(batch_data, value_input_option="RAW")
+            print(f"  [OK] {len(updates)}개 셀 업데이트 완료 -> Queue status='Needs review'")
 
         processed += 1
-        pid = row_map.get("Product ID", "")
-        print(
-            f"Prepared enrichment for row {row_num} ({pid}) "
-            f"with {len(grounded.get('sources') or [])} grounded source(s)"
-        )
-        if args.sleep > 0 and processed < args.limit:
+        if processed < args.limit and args.sleep > 0:
             time.sleep(args.sleep)
 
-    if not updates:
-        print("No Research rows to enrich.")
-        return 0
-
-    if args.dry_run:
-        print(f"Dry-run: {len(updates)} cell updates prepared.")
-        return 0
-
-    service.spreadsheets().values().batchUpdate(
-        spreadsheetId=args.sheet_id,
-        body={"valueInputOption": "USER_ENTERED", "data": updates},
-    ).execute()
-    print(f"Applied {len(updates)} cell updates across {processed} Research rows.")
+    print(f"
+Done. Processed {processed} row(s).")
     return 0
 
 
