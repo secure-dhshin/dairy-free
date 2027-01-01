@@ -412,8 +412,7 @@ def main() -> int:
         if processed < args.limit and args.sleep > 0:
             time.sleep(args.sleep)
 
-    print(f"
-Done. Processed {processed} row(s).")
+    print(f"Done. Processed {processed} row(s).")
     return 0
 
 
