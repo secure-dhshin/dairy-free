@@ -134,6 +134,12 @@ def fetch_page_context(url: str, timeout: int = 15) -> str:
     if not url or not url.startswith(("http://", "https://")):
         return ""
     try:
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}/" if parts.scheme and parts.netloc else ""
+
+        if origin:
+          headers["Referer"] = origin
+
         resp = requests.get(
             url,
             timeout=timeout,
