@@ -1,16 +1,16 @@
 {
-  "generated_at": "2027-01-01T05:10:29Z",
+  "generated_at": "2027-01-01T07:06:46Z",
   "source_tab": "Products",
   "header_row_detected": 4,
   "published_status_filter": [
     "Posted"
   ],
   "included_ids": [],
-  "total_rows_in_sheet": 43,
+  "total_rows_in_sheet": 45,
   "published_count": 8,
   "status_counts": {
     "Posted": 8,
-    "Needs review": 35
+    "Needs review": 37
   },
   "category_counts": {
     "Milk alternative": 8
