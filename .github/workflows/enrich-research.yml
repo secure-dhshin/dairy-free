@@ -52,7 +52,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GOOGLE_SHEET_ID: ${{ secrets.SHEET_ID }}
-          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SA_KEY_JSON }}
           INPUT_LIMIT: ${{ inputs.limit }}
           INPUT_SKIP_GROUNDING: ${{ inputs.skip_grounding }}
         run: |
