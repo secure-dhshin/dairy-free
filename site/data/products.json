@@ -1,5 +1,5 @@
 {
-  "generated_at": "2027-01-01T01:48:22Z",
+  "generated_at": "2027-01-01T05:10:29Z",
   "source_tab": "Products",
   "header_row_detected": 4,
   "published_status_filter": [
@@ -7,17 +7,16 @@
   ],
   "included_ids": [],
   "total_rows_in_sheet": 43,
-  "published_count": 7,
+  "published_count": 8,
   "status_counts": {
-    "Posted": 7,
-    "Ready": 1,
+    "Posted": 8,
     "Needs review": 35
   },
   "category_counts": {
-    "Milk alternative": 7
+    "Milk alternative": 8
   },
   "brand_counts": {
-    "Daiya": 7
+    "Daiya": 8
   },
   "products": [
     {
@@ -623,6 +622,86 @@
       "verification_source_url": "https://daiyafoods.com/en-ca/products/dairy-free-chipotle-cheddar-shreds",
       "verified_on": "2026-11-06",
       "posted_at": "2026-12-29T05:46:46Z",
+      "editor_notes": "공식 Daiya Canada 제품 페이지 기준 · 2026-11-06 확인"
+    },
+    {
+      "id": "DF-20261106-DAIYA-SWISS-SLICES",
+      "publish_order": 9.0,
+      "queue_status": "Posted",
+      "name_display": "Dairy-Free Swiss Slices",
+      "name_en": "Dairy-Free Swiss Slices",
+      "editorial_title": "다이야 데어리 프리 스위스 슬라이스 / Dairy-Free Swiss Slices",
+      "brand": "Daiya",
+      "category": "Milk alternative",
+      "country_seller": "Canada / Daiya Foods Canada",
+      "product_url": "https://daiyafoods.com/en-ca/products/dairy-free-swiss-slices",
+      "image_url": "https://daiyafoods.com/cdn/shop/files/00030CA_Dairy-free_Slices_Swiss_220_g_v1.02-FRONT.png?v=1781023227&width=3000",
+      "image_fallback_used": false,
+      "product_image_urls": [
+        "https://daiyafoods.com/cdn/shop/files/00030CA_Dairy-free_Slices_Swiss_220_g_v1.02-FRONT.png?v=1781023227&width=3000"
+      ],
+      "usage_image_urls": [],
+      "retailer_url": "",
+      "purchase_url": "https://daiyafoods.com/en-ca/products/dairy-free-swiss-slices",
+      "has_retailer_link": false,
+      "net_weight": "220 g",
+      "price_currency": "CAD · 판매 가격 미확인 (게시 전 확인 필요)",
+      "allergen_statement": [
+        "공식 Cheese 컬렉션에서 dairy-free·plant-based 제품으로 소개",
+        "Daiya Oat Cream™ blend 사용"
+      ],
+      "ingredient_check": [
+        "판매 페이지 성분표에 우유 원재료 미기재",
+        "귀리·완두·코코넛·옥수수 성분 포함",
+        "유제품 알레르기는 실물 포장·제조사 최신 정보 재확인 권장"
+      ],
+      "cross_contact_warning": [
+        "교차접촉·동일 시설 관련 문구: 제품 페이지에서 확인되지 않음",
+        "제조사 또는 실물 포장으로 최신 정보 확인 필요"
+      ],
+      "cross_contact_unconfirmed": true,
+      "ingredients_en": [
+        "Daiya Oat Cream™ Blend (water, gluten-free oat flour, pea protein, bacterial cultures, enzymes)",
+        "Coconut oil",
+        "Modified potato starch",
+        "Corn starch",
+        "Salt",
+        "Konjac flour",
+        "Natural colour (pumpkin concentrate, water, invert sugar)",
+        "Yeast extract",
+        "Tricalcium phosphate",
+        "Xanthan gum",
+        "Lactic acid",
+        "Natural flavours"
+      ],
+      "ingredients_kr": [
+        "다이야 오트 크림™ 블렌드(물, 글루텐 프리 귀리 가루, 완두 단백질, 박테리아 배양균, 효소)",
+        "코코넛 오일",
+        "변성 감자 전분",
+        "옥수수 전분",
+        "소금",
+        "곤약 가루",
+        "천연 색소(호박 농축액, 물, 전화당)",
+        "효모 추출물",
+        "인산삼칼슘",
+        "잔탄검",
+        "젖산",
+        "천연 향료"
+      ],
+      "short_review": [
+        "파니니·샌드위치에 녹여 활용하기 좋은 부드러운 식물성 스위스 슬라이스",
+        "구매 전 최신 포장 라벨의 알레르기 정보를 다시 확인"
+      ],
+      "tags": [
+        "Dairy-Free",
+        "Plant-based",
+        "Daiya",
+        "Cheese alternative",
+        "Canada"
+      ],
+      "verification_source_url": "https://daiyafoods.com/en-ca/products/dairy-free-swiss-slices",
+      "verified_on": "2026-11-06",
+      "posted_at": "2027-01-01T01:48:37Z",
       "editor_notes": "공식 Daiya Canada 제품 페이지 기준 · 2026-11-06 확인"
     }
   ]
