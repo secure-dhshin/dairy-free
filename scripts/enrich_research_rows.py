@@ -138,11 +138,16 @@ def fetch_page_context(url: str, timeout: int = 15) -> str:
             url,
             timeout=timeout,
             headers={
-                "User-Agent": (
-                    "Mozilla/5.0 (compatible; DairyFreeKoreaBot/1.0; "
-                    "+https://github.com/secure-dhshin/dairy-free)"
-                )
-            },
+              "User-Agent": (
+                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                  "AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/131.0.0.0 Safari/537.36"
+              ),
+              "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+              "Accept-Language": "en-CA,en;q=0.9,ko;q=0.8",
+              "Referer": origin,
+              "Upgrade-Insecure-Requests": "1",
+          },
         )
         if resp.status_code >= 400:
             return f"[HTTP {resp.status_code} while fetching URL]"
